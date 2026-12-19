@@ -7,7 +7,7 @@ Built for intraday price-action scalping and algorithmic integration on Forex ma
 ![Break of Structure Pro Preview](screenshots/bos_overview.png)
 
 > **Live Chart Examples, Swing Presets & BOS + FVG Workflow:**
-> For EURUSD / XAUUSD swing-length tuning, avoiding liquidity-sweep fakeouts, combining BOS with Fair Value Gaps, and community Q&A, join the **[Forex Scalping BOS indicator discussion](https://forex-scalping.com/YOUR-THREAD-URL)**.
+> For EURUSD / XAUUSD swing-length tuning, avoiding liquidity-sweep fakeouts, combining BOS with Fair Value Gaps, and community Q&A, join the **[Forex Scalping BOS indicator discussion](https://forex-scalping.com/viewtopic.php?t=20116)**.
 
 ---
 
