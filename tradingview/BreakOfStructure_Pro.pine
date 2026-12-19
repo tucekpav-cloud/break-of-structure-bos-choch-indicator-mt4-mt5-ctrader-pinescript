@@ -1,0 +1,154 @@
+//@version=6
+indicator("Break of Structure (BOS) & CHoCH Pro", shorttitle="BOS Pro", overlay=true, max_lines_count=500, max_labels_count=500)
+
+// ============================================================================
+// INPUTS
+// ============================================================================
+grpLogic = "Structure & Filter"
+swingLen     = input.int(5, "Swing Length (Left & Right Bars)", minval=2, maxval=50, group=grpLogic)
+breakMode    = input.string("Candle Close", "Break Confirmation", options=["Candle Close", "Wick Break"], group=grpLogic)
+showChoch    = input.bool(true, "Distinguish CHoCH (Reversal Break)", group=grpLogic)
+useAtrFilter = input.bool(true, "Use ATR Body Displacement Filter", group=grpLogic)
+atrLen       = input.int(14, "ATR Period", minval=1, group=grpLogic)
+atrMult      = input.float(0.3, "Min Break Candle Body (ATR Mult)", minval=0.0, step=0.1, group=grpLogic)
+
+grpVis = "Visuals & Limits"
+showActive   = input.bool(true, "Show Active Unbroken Swings", group=grpVis)
+maxBreaks    = input.int(30, "Max Stored Structure Breaks", minval=5, maxval=200, group=grpVis)
+extendBars   = input.int(8, "Active Swing Right Extension (Bars)", minval=0, maxval=50, group=grpVis)
+colBullBos   = input.color(#26a69a, "Bullish BOS", group=grpVis)
+colBearBos   = input.color(#ef5350, "Bearish BOS", group=grpVis)
+colBullChoch = input.color(#2962ff, "Bullish CHoCH", group=grpVis)
+colBearChoch = input.color(#ff9800, "Bearish CHoCH", group=grpVis)
+colActive    = input.color(color.new(#9598a1, 45), "Active Swing Line", group=grpVis)
+
+// ============================================================================
+// DATA STRUCTURES & STATE
+// ============================================================================
+type StructureItem
+    line  ln
+    label lbl
+
+var array<StructureItem> items = array.new<StructureItem>()
+
+var float activeHigh    = na
+var int   activeHighBar = na
+var bool  highBroken    = true
+
+var float activeLow     = na
+var int   activeLowBar  = na
+var bool  lowBroken     = true
+
+var int   trend         = 0  // 1 = bullish, -1 = bearish, 0 = neutral
+
+var line  activeHighLn  = na
+var line  activeLowLn   = na
+
+// ============================================================================
+// CALCULATIONS (CALLED EVERY BAR FOR SERIES CONSISTENCY)
+// ============================================================================
+float ph     = ta.pivothigh(high, swingLen, swingLen)
+float pl     = ta.pivotlow(low, swingLen, swingLen)
+float atrVal = ta.atr(atrLen)
+
+bool bullBosEvent   = false
+bool bearBosEvent   = false
+bool bullChochEvent = false
+bool bearChochEvent = false
+
+f_addBreak(int x1, int x2, float level, string txt, color col, bool isBull, bool isChoch) =>
+    line ln = line.new(
+        x1=x1,
+        y1=level,
+        x2=x2,
+        y2=level,
+        color=col,
+        style=isChoch ? line.style_dashed : line.style_solid,
+        width=1
+    )
+    int midX = int(math.round((x1 + x2) * 0.5))
+    label lbl = label.new(
+        x=midX,
+        y=level,
+        text=txt,
+        style=isBull ? label.style_label_down : label.style_label_up,
+        color=color.new(col, 85),
+        textcolor=col,
+        size=size.tiny
+    )
+    array.push(items, StructureItem.new(ln, lbl))
+    while array.size(items) > maxBreaks
+        StructureItem oldest = array.shift(items)
+        line.delete(oldest.ln)
+        label.delete(oldest.lbl)
+
+// ============================================================================
+// ZERO-REPAINTING DETECTION ON CONFIRMED BAR CLOSE
+// ============================================================================
+if barstate.isconfirmed
+    // 1. Register newly confirmed fractal swings
+    if not na(ph)
+        activeHigh    := ph
+        activeHighBar := bar_index - swingLen
+        highBroken    := false
+
+    if not na(pl)
+        activeLow     := pl
+        activeLowBar  := bar_index - swingLen
+        lowBroken     := false
+
+    // 2. Evaluate displacement & breakout
+    float bodySize = math.abs(close - open)
+    bool  bodyOk   = not useAtrFilter or (bodySize >= atrVal * atrMult)
+
+    bool bullCond = not highBroken and not na(activeHigh) and bodyOk and (breakMode == "Candle Close" ? close > activeHigh : high > activeHigh)
+    bool bearCond = not lowBroken  and not na(activeLow)  and bodyOk and (breakMode == "Candle Close" ? close < activeLow  : low  < activeLow)
+
+    if bullCond
+        bool isChoch = showChoch and (trend == -1)
+        color col    = isChoch ? colBullChoch : colBullBos
+        string txt   = isChoch ? "CHoCH" : "BOS"
+        f_addBreak(activeHighBar, bar_index, activeHigh, txt, col, true, isChoch)
+        highBroken := true
+        trend      := 1
+        if isChoch
+            bullChochEvent := true
+        else
+            bullBosEvent   := true
+
+    if bearCond
+        bool isChoch = showChoch and (trend == 1)
+        color col    = isChoch ? colBearChoch : colBearBos
+        string txt   = isChoch ? "CHoCH" : "BOS"
+        f_addBreak(activeLowBar, bar_index, activeLow, txt, col, false, isChoch)
+        lowBroken := true
+        trend     := -1
+        if isChoch
+            bearChochEvent := true
+        else
+            bearBosEvent   := true
+
+// ============================================================================
+// ACTIVE UNBROKEN SWING PROJECTION
+// ============================================================================
+if showActive and barstate.islast
+    if not na(activeHighLn)
+        line.delete(activeHighLn)
+        activeHighLn := na
+    if not na(activeLowLn)
+        line.delete(activeLowLn)
+        activeLowLn := na
+
+    if not highBroken and not na(activeHigh) and not na(activeHighBar)
+        activeHighLn := line.new(activeHighBar, activeHigh, bar_index + extendBars, activeHigh, color=colActive, style=line.style_dotted, width=1)
+
+    if not lowBroken and not na(activeLow) and not na(activeLowBar)
+        activeLowLn := line.new(activeLowBar, activeLow, bar_index + extendBars, activeLow, color=colActive, style=line.style_dotted, width=1)
+
+// ============================================================================
+// ALERTS
+// ============================================================================
+alertcondition(bullBosEvent,   title="Bullish BOS Confirmed",   message="Bullish BOS confirmed on {{ticker}} ({{interval}})")
+alertcondition(bearBosEvent,   title="Bearish BOS Confirmed",   message="Bearish BOS confirmed on {{ticker}} ({{interval}})")
+alertcondition(bullChochEvent, title="Bullish CHoCH Confirmed", message="Bullish CHoCH confirmed on {{ticker}} ({{interval}})")
+alertcondition(bearChochEvent, title="Bearish CHoCH Confirmed", message="Bearish CHoCH confirmed on {{ticker}} ({{interval}})")
